@@ -1,0 +1,6 @@
+external_repos = use_extension("//:repo.bzl", "external_repos")
+
+use_repo(
+    external_repos,
+    "external_repo",
+)
