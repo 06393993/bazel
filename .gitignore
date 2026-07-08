@@ -34,3 +34,6 @@ eclipse-*bin/
 .bazelversion
 # User-specific .bazelrc
 user.bazelrc
+
+
+/test_vendor_project/vendor

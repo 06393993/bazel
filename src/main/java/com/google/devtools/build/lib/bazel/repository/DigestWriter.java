@@ -176,25 +176,56 @@ public class DigestWriter {
       return null;
     }
     var environInputs = RepoRecordedInput.EnvVar.wrap(environ);
+    long threadId = Thread.currentThread().getId();
+    System.err.println("[" + threadId + "] DigestWriter: computing fingerprint for repo: " + repoDefinition.name());
+    System.err.println("[" + threadId + "]   Factor: MARKER_FILE_VERSION = " + MARKER_FILE_VERSION);
+    Object semanticsFpObj = BuildLanguageOptions.stableFingerprint(starlarkSemantics);
+    System.err.println("[" + threadId + "]   Factor: starlarkSemantics = " + toHex(getBytesFromByteString(semanticsFpObj)));
+    String bzlLabel = repoDefinition.repoRule().id().bzlFileLabel().toString();
+    System.err.println("[" + threadId + "]   Factor: bzlFileLabel = " + bzlLabel);
+    String ruleName = repoDefinition.repoRule().id().ruleName();
+    System.err.println("[" + threadId + "]   Factor: ruleName = " + ruleName);
+    Object transitiveBzlDigestObj = repoDefinition.repoRule().transitiveBzlDigest();
+    System.err.println("[" + threadId + "]   Factor: transitiveBzlDigest = " + toHex(getBytesFromByteString(transitiveBzlDigestObj)));
+    String repoName = repoDefinition.name();
+    System.err.println("[" + threadId + "]   Factor: name = " + repoName);
+    String attrValuesJson = GsonTypeAdapterUtil.SINGLE_EXTENSION_USAGES_VALUE_GSON.toJson(repoDefinition.attrValues());
+    System.err.println("[" + threadId + "]   Factor: attrValues = " + attrValuesJson);
+    String osName = OS_NAME.value().toLowerCase(Locale.ROOT);
+    System.err.println("[" + threadId + "]   Factor: OS_NAME = " + osName);
+    String osArch = System.getProperty("os.arch").toLowerCase(Locale.ROOT);
+    System.err.println("[" + threadId + "]   Factor: os.arch = " + osArch);
+    System.err.println("[" + threadId + "]   Factor: environInputs size = " + environInputs.size());
+    environInputs.forEach(
+        (key, value) -> System.err.println("[" + threadId + "]     EnvVar: " + key + " = " + value.orElse(null))
+    );
+
     var fp =
         new Fingerprint()
             .addInt(MARKER_FILE_VERSION)
             .addBytes(BuildLanguageOptions.stableFingerprint(starlarkSemantics))
-            .addString(repoDefinition.repoRule().id().bzlFileLabel().toString())
-            .addString(repoDefinition.repoRule().id().ruleName())
+            .addString(bzlLabel)
+            .addString(ruleName)
             .addBytes(repoDefinition.repoRule().transitiveBzlDigest())
-            .addString(repoDefinition.name())
-            .addString(
-                GsonTypeAdapterUtil.SINGLE_EXTENSION_USAGES_VALUE_GSON.toJson(
-                    repoDefinition.attrValues()))
-            // This info is accessible via rctx.os.{name,arch} and can also influence the
-            // result of a repo rule in subtle ways (e.g. behavior of host tools, line breaks,
-            // etc).
-            .addString(OS_NAME.value().toLowerCase(Locale.ROOT))
-            .addString(System.getProperty("os.arch").toLowerCase(Locale.ROOT));
+            .addString(repoName)
+            .addString(attrValuesJson)
+            .addString(osName)
+            .addString(osArch);
     fp.addInt(environInputs.size());
     environInputs.forEach(
         (key, value) -> fp.addString(key.toString()).addNullableString(value.orElse(null)));
+
+    System.err.println("[" + threadId + "]   Original cell order:");
+    repoDefinition.repoRule().recordedRepoMappingEntries().cellSet().forEach(
+        cell -> System.err.println(
+            "[" + threadId + "]     Row: " + cell.getRowKey() + "@" + System.identityHashCode(cell.getRowKey()) +
+            " (name: " + cell.getRowKey().getName() + "), " +
+            "Col: " + cell.getColumnKey() + ", " +
+            "Val: " + cell.getValue() + "@" + System.identityHashCode(cell.getValue()) +
+            " (name: " + cell.getValue().getName() + ")")
+    );
+
+    System.err.println("[" + threadId + "]   Sorted cell order added to fingerprint:");
     fp.addInt(repoDefinition.repoRule().recordedRepoMappingEntries().cellSet().size());
     repoDefinition
         .repoRule()
@@ -202,6 +233,10 @@ public class DigestWriter {
         .cellSet()
         .forEach(
             entry -> {
+              System.err.println(
+                  "[" + threadId + "]     Sorted Row: " + entry.getRowKey().getName() +
+                  ", Col: " + entry.getColumnKey() +
+                  ", Val: " + entry.getValue().getName());
               fp.addString(entry.getRowKey().getName());
               fp.addString(entry.getColumnKey());
               fp.addString(entry.getValue().getName());
@@ -220,6 +255,20 @@ public class DigestWriter {
       getMarkerPath(directories, repo).delete();
     } catch (IOException e) {
       throw new RepositoryFunctionException(e, Transience.TRANSIENT);
+    }
+  }
+  private static String toHex(byte[] bytes) {
+    StringBuilder sb = new StringBuilder();
+    for (byte b : bytes) {
+      sb.append(String.format("%02x", b));
+    }
+    return sb.toString();
+  }
+  private static byte[] getBytesFromByteString(Object byteString) {
+    try {
+      return (byte[]) byteString.getClass().getMethod("toByteArray").invoke(byteString);
+    } catch (Exception e) {
+      throw new RuntimeException(e);
     }
   }
 }
